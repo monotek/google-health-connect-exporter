@@ -1,0 +1,8 @@
+bin/
+.worktrees/
+# OAuth tokens written by `login`: never commit them.
+token.json
+data/
+.env
+# Local AI agent state.
+.claude/
