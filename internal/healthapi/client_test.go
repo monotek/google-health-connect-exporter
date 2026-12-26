@@ -168,3 +168,16 @@ func TestAPIErrorTruncatesNonJSONBody(t *testing.T) {
 		t.Errorf("want a short error with the status, got %d bytes", len(err.Error()))
 	}
 }
+
+func TestLatestHRVIgnoresPointWithoutRMSSD(t *testing.T) {
+	_, c := newFakeAPI(t, map[string]string{
+		"/v4/users/me/dataTypes/heart-rate-variability/dataPoints?": `{"dataPoints":[{
+			"heartRateVariability":{"sampleTime":{"physicalTime":"2026-12-26T03:10:00Z"},
+				"standardDeviationMilliseconds":51.3}}]}`,
+	})
+
+	s, ok, err := c.LatestHRV(context.Background(), since)
+	if err != nil || ok {
+		t.Errorf("SDNN-only point: want ok=false, got ok=%v sample=%+v err=%v", ok, s, err)
+	}
+}

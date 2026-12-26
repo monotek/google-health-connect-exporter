@@ -42,7 +42,7 @@ type dataPoint struct {
 	} `json:"dailyRestingHeartRate"`
 	HeartRateVariability *struct {
 		SampleTime sampleTime `json:"sampleTime"`
-		RMSSD      float64    `json:"rootMeanSquareOfSuccessiveDifferencesMilliseconds"`
+		RMSSD      *float64   `json:"rootMeanSquareOfSuccessiveDifferencesMilliseconds"` // absent on SDNN-only points
 	} `json:"heartRateVariability"`
 	Steps *struct {
 		Count int64 `json:"count,string"`
@@ -92,10 +92,10 @@ func (c *Client) LatestRestingHeartRate(ctx context.Context, since time.Time) (S
 func (c *Client) LatestHRV(ctx context.Context, since time.Time) (Sample, bool, error) {
 	p, ok, err := c.newest(ctx, "heart-rate-variability",
 		physicalSince("heart_rate_variability.sample_time.physical_time", since))
-	if !ok || err != nil || p.HeartRateVariability == nil {
+	if !ok || err != nil || p.HeartRateVariability == nil || p.HeartRateVariability.RMSSD == nil {
 		return Sample{}, false, err
 	}
-	return Sample{Time: p.HeartRateVariability.SampleTime.PhysicalTime, Value: p.HeartRateVariability.RMSSD}, true, nil
+	return Sample{Time: p.HeartRateVariability.SampleTime.PhysicalTime, Value: *p.HeartRateVariability.RMSSD}, true, nil
 }
 
 // StepsSince returns the number of steps in intervals starting at or after
