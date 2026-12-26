@@ -1,0 +1,9 @@
+# Only Go sources, go.mod and go.sum are needed to build the binary.
+.git
+.github
+.worktrees
+bin
+docs
+*.md
+token.json
+data
