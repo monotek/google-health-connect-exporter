@@ -3,21 +3,17 @@ name: ci
 
 permissions: {}
 
+# Every pull request runs CI on its merge commit; push runs only for main.
+# (A job skipped on a PR would count as a passed required check.)
 on:
   push:
-    branches-ignore:
-      - 'dependabot/**'
+    branches:
+      - main
   pull_request:
 
 jobs:
   ci:
     name: ci
-    # Branches of this repository are covered by their push run; pull_request
-    # runs only for Dependabot and fork PRs.
-    if: >-
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.user.login == 'dependabot[bot]' ||
-      github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -27,6 +23,8 @@ jobs:
         with:
           persist-credentials: false
 
+      # go-version-file uses go.mod's toolchain line (the Go version of the
+      # builder image), not the go line, which is only the minimum version.
       # No cache: the release workflow publishes images, and a cache poisoned
       # by a PR run could end up in them.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -76,8 +74,11 @@ jobs:
       contents: write
       pull-requests: write
     steps:
+      # --match-head-commit: merge only the revision this run tested, not a
+      # newer push to the PR.
       - name: Merge
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_URL: ${{ github.event.pull_request.html_url }}
-        run: gh pr merge "$PR_URL" --squash --delete-branch
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: gh pr merge "$PR_URL" --squash --delete-branch --match-head-commit "$HEAD_SHA"

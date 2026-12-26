@@ -56,7 +56,11 @@ func fakeGoogle(t *testing.T) *httptest.Server {
 		"heart-rate":               `{"dataPoints":[{"heartRate":{"sampleTime":{"physicalTime":"2026-12-26T08:00:00Z"},"beatsPerMinute":"72"}}]}`,
 		"daily-resting-heart-rate": `{"dataPoints":[{"dailyRestingHeartRate":{"date":{"year":2026,"month":12,"day":26},"beatsPerMinute":"58"}}]}`,
 		"heart-rate-variability":   `{"dataPoints":[{"heartRateVariability":{"sampleTime":{"physicalTime":"2026-12-26T03:10:00Z"},"rootMeanSquareOfSuccessiveDifferencesMilliseconds":44.2}}]}`,
-		"steps":                    `{"dataPoints":[{"steps":{"count":"1000"}},{"steps":{"count":"100"}}]}`,
+	}
+	// Steps come only from reconcile: a client that summed raw list results
+	// would fail here.
+	reconciled := map[string]string{
+		"steps": `{"dataPoints":[{"steps":{"count":"1000"}},{"steps":{"count":"100"}}]}`,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
@@ -74,19 +78,23 @@ func fakeGoogle(t *testing.T) *httptest.Server {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(resp)
 	})
-	mux.HandleFunc("GET /v4/users/me/dataTypes/{type}/dataPoints", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer "+freshToken {
-			http.Error(w, `{"error":{"code":401,"message":"bad token","status":"UNAUTHENTICATED"}}`, http.StatusUnauthorized)
-			return
+	api := func(fixtures map[string]string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "Bearer "+freshToken {
+				http.Error(w, `{"error":{"code":401,"message":"bad token","status":"UNAUTHENTICATED"}}`, http.StatusUnauthorized)
+				return
+			}
+			body, ok := fixtures[r.PathValue("type")]
+			if !ok || r.URL.Query().Get("filter") == "" {
+				http.Error(w, `{"error":{"code":400,"message":"unexpected request","status":"INVALID_ARGUMENT"}}`, http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, body)
 		}
-		body, ok := fixtures[r.PathValue("type")]
-		if !ok || r.URL.Query().Get("filter") == "" {
-			http.Error(w, `{"error":{"code":400,"message":"unexpected request","status":"INVALID_ARGUMENT"}}`, http.StatusBadRequest)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, body)
-	})
+	}
+	mux.HandleFunc("GET /v4/users/me/dataTypes/{type}/dataPoints", api(fixtures))
+	mux.HandleFunc("GET /v4/users/me/dataTypes/{type}/dataPoints:reconcile", api(reconciled))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv

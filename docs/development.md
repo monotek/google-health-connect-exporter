@@ -23,7 +23,7 @@ Run `make help` for the list:
 | Path | Contents |
 | --- | --- |
 | `cmd/` | `main.go` (commands, HTTP server, wiring) and `config.go` (environment variables) |
-| `internal/healthapi/` | Client for the Google Health API v4 `dataPoints.list` |
+| `internal/healthapi/` | Client for the Google Health API v4 (`dataPoints` list and reconcile) |
 | `internal/collector/` | Background poller and Prometheus collector serving the last poll |
 | `internal/auth/` | OAuth loopback login with PKCE, token file |
 | `e2e/` | End-to-end tests (build tag `e2e`) |
@@ -46,8 +46,10 @@ Tests run against in-process fake servers and never call Google:
 
 ## API notes
 
-- `GET /v4/users/me/dataTypes/{type}/dataPoints` returns data points newest first, so `pageSize=1`
-  gives the latest reading in one call.
+- `GET /v4/users/me/dataTypes/{type}/dataPoints` (list) returns data points newest first, so
+  `pageSize=1` gives the latest reading in one call. Heart rate, resting heart rate and HRV use it.
+- Steps use `GET .../dataPoints:reconcile`, which merges overlapping sources (phone and wearable)
+  instead of returning both, so summing them doesn't count steps twice.
 - Filter field names are snake_case (`heart_rate.sample_time.physical_time`) while the path uses
   kebab-case (`heart-rate`). Hyphens in the filter cause HTTP 400.
 - int64 fields (`beatsPerMinute`, `count`) arrive as JSON strings; HRV values are plain numbers.
@@ -57,8 +59,10 @@ Tests run against in-process fake servers and never call Google:
 ## CI and releases
 
 - `.github/workflows/ci.yaml` runs golangci-lint, `make test`, `make e2e`, `make vuln` and a Docker
-  build without push on every push, and on Dependabot and fork PRs.
+  build without push on every pull request and on pushes to `main`.
 - Dependabot updates Go modules, base images (pinned by digest) and actions (pinned by SHA) weekly.
+  CI uses the `toolchain` line in `go.mod`, so keep it at the Go version of the `golang` builder
+  image: when a Dependabot PR moves the image to a new patch release, bump the line in that PR.
   The `dependabot-auto-merge` job squash-merges each Dependabot PR, major updates included, once
   `ci` passed. It needs no setup; merges it makes don't trigger new workflow runs.
 - `.github/workflows/release-drafter.yaml` keeps a draft release up to date with every merged PR.

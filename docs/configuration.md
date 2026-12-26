@@ -68,7 +68,8 @@ scrape_configs:
 
 Import [`dashboards/google-health.json`](../dashboards/google-health.json) (*Dashboards → New →
 Import*) and pick your Prometheus data source. It shows the current values, the age of the newest
-reading, poll health, and graphs of heart rate, resting heart rate, HRV and steps per day.
+reading, poll health, and graphs of heart rate, resting heart rate, HRV and the running daily step
+total (it resets at midnight, so each peak is a day's total).
 
 ## Example alerts
 
@@ -86,8 +87,16 @@ groups:
         for: 5m
         annotations:
           summary: 'The exporter has not polled the API for three poll intervals'
+      # The second part keeps firing once the newest reading is older than
+      # LOOKBACK: the query still succeeds, but returns no sample. With
+      # LOOKBACK below 6h it fires earlier than the 6 hours in the summary.
       - alert: GoogleHealthDataStale
-        expr: time() - google_health_last_sample_timestamp_seconds{data_type="heart-rate"} > 6 * 3600
+        expr: |
+          time() - google_health_last_sample_timestamp_seconds{data_type="heart-rate"} > 6 * 3600
+          or (
+            google_health_query_success{data_type="heart-rate"} == 1
+            unless google_health_last_sample_timestamp_seconds{data_type="heart-rate"}
+          )
         for: 30m
         annotations:
           summary: 'No new heart rate reading for 6 hours: check the phone sync'

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"golang.org/x/oauth2"
 )
@@ -74,6 +75,13 @@ func Login(ctx context.Context, cfg *oauth2.Config, listenAddr string, openBrows
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case res := <-results:
+		// The handler sends the result before its response is flushed; a
+		// graceful shutdown lets the browser receive the page first. Without
+		// keep-alives, and with a short bound for idle preconnect sockets.
+		srv.SetKeepAlivesEnabled(false)
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdownCtx)
 		return res.tok, res.err
 	}
 }

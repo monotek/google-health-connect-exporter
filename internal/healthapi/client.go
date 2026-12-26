@@ -98,13 +98,16 @@ func (c *Client) LatestHRV(ctx context.Context, since time.Time) (Sample, bool, 
 	return Sample{Time: p.HeartRateVariability.SampleTime.PhysicalTime, Value: p.HeartRateVariability.RMSSD}, true, nil
 }
 
-// StepsSince returns the number of steps in intervals starting at or after since.
+// StepsSince returns the number of steps in intervals starting at or after
+// since. It reads the reconciled stream, which merges overlapping sources
+// (e.g. phone and wearable) instead of counting their steps twice; see
+// https://developers.google.com/health/data-types/steps
 func (c *Client) StepsSince(ctx context.Context, since time.Time) (float64, error) {
 	filter := physicalSince("steps.interval.start_time", since)
 	var total int64
 	token := ""
 	for {
-		page, err := c.list(ctx, "steps", filter, 10000, token)
+		page, err := c.fetchPage(ctx, "steps", "dataPoints:reconcile", filter, 10000, token)
 		if err != nil {
 			return 0, err
 		}
@@ -129,31 +132,32 @@ func physicalSince(field string, since time.Time) string {
 // be ordered by the interval start time in descending order", see
 // https://developers.google.com/health/reference/rest/v4/users.dataTypes.dataPoints/list).
 func (c *Client) newest(ctx context.Context, dataType, filter string) (dataPoint, bool, error) {
-	page, err := c.list(ctx, dataType, filter, 1, "")
+	page, err := c.fetchPage(ctx, dataType, "dataPoints", filter, 1, "")
 	if err != nil || len(page.DataPoints) == 0 {
 		return dataPoint{}, false, err
 	}
 	return page.DataPoints[0], true, nil
 }
 
-func (c *Client) list(ctx context.Context, dataType, filter string, pageSize int, pageToken string) (listResponse, error) {
+// fetchPage calls method ("dataPoints" for list, "dataPoints:reconcile") for one page.
+func (c *Client) fetchPage(ctx context.Context, dataType, method, filter string, pageSize int, pageToken string) (listResponse, error) {
 	q := url.Values{"filter": {filter}, "pageSize": {strconv.Itoa(pageSize)}}
 	if pageToken != "" {
 		q.Set("pageToken", pageToken)
 	}
-	u := c.baseURL + "/v4/users/me/dataTypes/" + dataType + "/dataPoints?" + q.Encode()
+	u := c.baseURL + "/v4/users/me/dataTypes/" + dataType + "/" + method + "?" + q.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return listResponse{}, err
 	}
 	resp, err := c.hc.Do(req)
 	if err != nil {
-		return listResponse{}, fmt.Errorf("list %s: %w", dataType, err)
+		return listResponse{}, fmt.Errorf("%s/%s: %w", dataType, method, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if err != nil {
-		return listResponse{}, fmt.Errorf("list %s: read body: %w", dataType, err)
+		return listResponse{}, fmt.Errorf("%s/%s: read body: %w", dataType, method, err)
 	}
 	if resp.StatusCode != http.StatusOK {
 		var apiErr struct {
@@ -168,11 +172,11 @@ func (c *Client) list(ctx context.Context, dataType, filter string, pageSize int
 		} else {
 			msg = string(body[:min(len(body), 256)])
 		}
-		return listResponse{}, fmt.Errorf("list %s: HTTP %d: %s", dataType, resp.StatusCode, msg)
+		return listResponse{}, fmt.Errorf("%s/%s: HTTP %d: %s", dataType, method, resp.StatusCode, msg)
 	}
 	var page listResponse
 	if err := json.Unmarshal(body, &page); err != nil {
-		return listResponse{}, fmt.Errorf("list %s: decode response: %w", dataType, err)
+		return listResponse{}, fmt.Errorf("%s/%s: decode response: %w", dataType, method, err)
 	}
 	return page, nil
 }

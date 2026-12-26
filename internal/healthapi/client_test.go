@@ -130,12 +130,14 @@ func TestLatestHRVReadsRMSSD(t *testing.T) {
 	}
 }
 
-func TestStepsSinceSumsAllPages(t *testing.T) {
+// Steps go through reconcile, which merges overlapping sources (phone and
+// wearable) instead of double-counting them.
+func TestStepsSinceSumsReconciledPages(t *testing.T) {
 	f, c := newFakeAPI(t, map[string]string{
-		"/v4/users/me/dataTypes/steps/dataPoints?": `{"nextPageToken":"p2","dataPoints":[
+		"/v4/users/me/dataTypes/steps/dataPoints:reconcile?": `{"nextPageToken":"p2","dataPoints":[
 			{"steps":{"interval":{"startTime":"2026-12-26T09:01:00Z","endTime":"2026-12-26T09:02:00Z"},"count":"40"}},
 			{"steps":{"interval":{"startTime":"2026-12-26T09:00:00Z","endTime":"2026-12-26T09:01:00Z"},"count":"60"}}]}`,
-		"/v4/users/me/dataTypes/steps/dataPoints?p2": `{"dataPoints":[
+		"/v4/users/me/dataTypes/steps/dataPoints:reconcile?p2": `{"dataPoints":[
 			{"steps":{"interval":{"startTime":"2026-12-25T10:00:00Z","endTime":"2026-12-25T10:01:00Z"},"count":"1000"}}]}`,
 	})
 

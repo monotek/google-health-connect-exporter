@@ -532,8 +532,8 @@
     },
     {
       "type": "timeseries",
-      "title": "Steps per day",
-      "description": "Highest step count of each day.",
+      "title": "Steps (running daily total)",
+      "description": "Steps since local midnight; the line resets each midnight, so each peak is that day's total.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -552,9 +552,8 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max_over_time(google_health_steps_today[1d:5m])",
-          "legendFormat": "steps",
-          "interval": "1d"
+          "expr": "google_health_steps_today",
+          "legendFormat": "steps today"
         }
       ],
       "options": {
@@ -572,12 +571,12 @@
         "defaults": {
           "unit": "none",
           "custom": {
-            "drawStyle": "bars",
+            "drawStyle": "line",
             "lineWidth": 2,
             "fillOpacity": 20,
             "spanNulls": 3600000,
             "showPoints": "never",
-            "lineInterpolation": "smooth"
+            "lineInterpolation": "stepAfter"
           }
         },
         "overrides": []
