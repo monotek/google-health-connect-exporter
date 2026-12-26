@@ -91,3 +91,30 @@ func TestClientSharesOneStalledTokenFetchBetweenRequests(t *testing.T) {
 		t.Errorf("token fetched %d times by 4 concurrent requests, want 1", n)
 	}
 }
+
+func TestClientDoesNotSendTokenAcrossRedirect(t *testing.T) {
+	var leaked atomic.Bool
+	other := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			leaked.Store(true)
+		}
+	}))
+	defer other.Close()
+	api := httptest.NewServer(http.RedirectHandler(other.URL, http.StatusFound))
+	defer api.Close()
+
+	hc := auth.NewClient(tokenFunc(func() (*oauth2.Token, error) {
+		return &oauth2.Token{AccessToken: "secret", TokenType: "Bearer"}, nil
+	}))
+	resp, err := hc.Get(api.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusFound {
+		t.Errorf("status = %d, want the unfollowed 302", resp.StatusCode)
+	}
+	if leaked.Load() {
+		t.Error("access token was sent to the redirect target")
+	}
+}

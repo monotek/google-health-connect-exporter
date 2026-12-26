@@ -17,8 +17,16 @@ import (
 // share one token fetch, so requests that gave up leave at most one fetch
 // behind. ts should cache tokens (oauth2.ReuseTokenSource) and bound its
 // refresh time.
+//
+// The client doesn't follow redirects: the transport would add the token to
+// every hop, and the Google Health API doesn't redirect.
 func NewClient(ts oauth2.TokenSource) *http.Client {
-	return &http.Client{Transport: &transport{ts: ts, base: http.DefaultTransport}}
+	return &http.Client{
+		Transport: &transport{ts: ts, base: http.DefaultTransport},
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 }
 
 // transport adds the bearer token to each request.
