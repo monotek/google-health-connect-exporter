@@ -27,6 +27,49 @@ docker run --rm -it --network host --user "$(id -u)" -v "$PWD/data:/data" \
 
 ## Kubernetes
 
+### Helm
+
+The [prometheus-google-health-exporter](https://github.com/prometheus-community/helm-charts/tree/main/charts/prometheus-google-health-exporter)
+chart in the prometheus-community repository deploys the exporter. Put the credentials in a secret
+of your own, so they stay out of your values:
+
+```sh
+kubectl create secret generic google-health-exporter \
+  --from-literal=client-id="$GOOGLE_CLIENT_ID" \
+  --from-literal=client-secret="$GOOGLE_CLIENT_SECRET" \
+  --from-literal=refresh-token="$GOOGLE_REFRESH_TOKEN"
+```
+
+```yaml
+# values.yaml
+config:
+  timezone: Europe/Berlin
+  # dataTypes: [heart-rate, steps, sleep]
+credentials:
+  existingSecret: google-health-exporter
+resources:
+  requests: {cpu: 10m, memory: 32Mi}
+  limits: {memory: 32Mi}
+serviceMonitor:
+  enabled: true
+```
+
+```sh
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+helm install google-health-exporter prometheus-community/prometheus-google-health-exporter -f values.yaml
+```
+
+The `config` values map to the environment variables in [configuration.md](configuration.md), and
+`credentials.existingSecretKeys` changes the key names the chart reads from the secret. Instead of
+`existingSecret` you can set `credentials.clientId`, `clientSecret` and `refreshToken`, and the chart
+creates the secret. Enable `serviceMonitor` only with the Prometheus Operator installed. The chart's
+[values.yaml](https://github.com/prometheus-community/helm-charts/blob/main/charts/prometheus-google-health-exporter/values.yaml)
+lists all options.
+
+### Plain manifests
+
+Without Helm, apply these manifests:
+
 ```yaml
 apiVersion: v1
 kind: Secret
@@ -112,6 +155,9 @@ spec:
       ports:
         - {port: metrics}
 ```
+
+With the Helm chart, select the pods with `app.kubernetes.io/name: prometheus-google-health-exporter`
+instead of `app: google-health-exporter`, and use the port name `http` instead of `metrics`.
 
 A NetworkPolicy only takes effect when the cluster's network plugin enforces it (e.g. Calico or
 Cilium). Kubelet liveness probes still reach `/healthz` with most plugins.
