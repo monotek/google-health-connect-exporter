@@ -14,12 +14,6 @@ import (
 	"time"
 )
 
-// Sample is one reading: its value and when it was taken.
-type Sample struct {
-	Time  time.Time
-	Value float64
-}
-
 // Client calls the Google Health API with an authorized HTTP client.
 type Client struct {
 	baseURL string
@@ -30,149 +24,134 @@ type Client struct {
 // hc must add the OAuth bearer token, e.g. an oauth2.Config.Client.
 func New(baseURL string, hc *http.Client) *Client { return &Client{baseURL: baseURL, hc: hc} }
 
-// The API serializes int64 fields as JSON strings; the ",string" tags parse them.
-type dataPoint struct {
-	HeartRate *struct {
-		SampleTime sampleTime `json:"sampleTime"`
-		BPM        int64      `json:"beatsPerMinute,string"`
-	} `json:"heartRate"`
-	DailyRestingHeartRate *struct {
-		Date civilDate `json:"date"`
-		BPM  int64     `json:"beatsPerMinute,string"`
-	} `json:"dailyRestingHeartRate"`
-	HeartRateVariability *struct {
-		SampleTime sampleTime `json:"sampleTime"`
-		RMSSD      *float64   `json:"rootMeanSquareOfSuccessiveDifferencesMilliseconds"` // absent on SDNN-only points
-	} `json:"heartRateVariability"`
-	Steps *struct {
-		Count int64 `json:"count,string"`
-	} `json:"steps"`
-}
-
-type sampleTime struct {
-	PhysicalTime time.Time `json:"physicalTime"`
-}
-
-type civilDate struct {
-	Year  int `json:"year"`
-	Month int `json:"month"`
-	Day   int `json:"day"`
-}
-
-type listResponse struct {
-	DataPoints    []dataPoint `json:"dataPoints"`
-	NextPageToken string      `json:"nextPageToken"`
-}
-
-// LatestHeartRate returns the newest heart-rate reading taken at or after since.
-// ok is false when there is none.
-func (c *Client) LatestHeartRate(ctx context.Context, since time.Time) (s Sample, ok bool, err error) {
-	p, ok, err := c.newest(ctx, "heart-rate", physicalSince("heart_rate.sample_time.physical_time", since))
-	if !ok || err != nil || p.HeartRate == nil {
-		return Sample{}, false, err
-	}
-	return Sample{Time: p.HeartRate.SampleTime.PhysicalTime, Value: float64(p.HeartRate.BPM)}, true, nil
-}
-
-// LatestRestingHeartRate returns the newest daily resting heart rate for the
-// day of since or later. Its Time is midnight of that day in since's location.
-func (c *Client) LatestRestingHeartRate(ctx context.Context, since time.Time) (Sample, bool, error) {
-	filter := fmt.Sprintf("daily_resting_heart_rate.date >= %q", since.Format(time.DateOnly))
-	p, ok, err := c.newest(ctx, "daily-resting-heart-rate", filter)
-	if !ok || err != nil || p.DailyRestingHeartRate == nil {
-		return Sample{}, false, err
-	}
-	d := p.DailyRestingHeartRate.Date
-	day := time.Date(d.Year, time.Month(d.Month), d.Day, 0, 0, 0, 0, since.Location())
-	return Sample{Time: day, Value: float64(p.DailyRestingHeartRate.BPM)}, true, nil
-}
-
-// LatestHRV returns the newest heart rate variability reading (RMSSD in
-// milliseconds) taken at or after since.
-func (c *Client) LatestHRV(ctx context.Context, since time.Time) (Sample, bool, error) {
-	p, ok, err := c.newest(ctx, "heart-rate-variability",
-		physicalSince("heart_rate_variability.sample_time.physical_time", since))
-	if !ok || err != nil || p.HeartRateVariability == nil || p.HeartRateVariability.RMSSD == nil {
-		return Sample{}, false, err
-	}
-	return Sample{Time: p.HeartRateVariability.SampleTime.PhysicalTime, Value: *p.HeartRateVariability.RMSSD}, true, nil
-}
-
-// StepsSince returns the number of steps in intervals starting at or after
-// since. It reads the reconciled stream, which merges overlapping sources
-// (e.g. phone and wearable) instead of counting their steps twice; see
-// https://developers.google.com/health/data-types/steps
-func (c *Client) StepsSince(ctx context.Context, since time.Time) (float64, error) {
-	filter := physicalSince("steps.interval.start_time", since)
-	var total int64
-	token := ""
-	for {
-		page, err := c.fetchPage(ctx, "steps", "dataPoints:reconcile", filter, 10000, token)
-		if err != nil {
-			return 0, err
-		}
-		for _, p := range page.DataPoints {
-			if p.Steps != nil {
-				total += p.Steps.Count
-			}
-		}
-		if page.NextPageToken == "" {
-			return float64(total), nil
-		}
-		token = page.NextPageToken
-	}
-}
-
-func physicalSince(field string, since time.Time) string {
-	return fmt.Sprintf("%s >= %q", field, since.UTC().Format(time.RFC3339))
-}
-
-// maxEmptyPages bounds how many empty pages newest follows before it gives
+// maxEmptyPages bounds how many empty pages Newest follows before it gives
 // up, so an API that keeps handing out page tokens can't stall a poll.
 const maxEmptyPages = 10
 
-// newest returns the first data point of one-element pages: the API orders
-// data points by start time, newest first ("Data points in the response will
-// be ordered by the interval start time in descending order", see
+// allPageSize is the largest page list and reconcile accept.
+const allPageSize = 10000
+
+// Newest returns the newest data point of dt recorded at or after since.
+// Daily points count from since's day, and their Time is midnight in
+// since's location.
+//
+// It reads one-element pages: list orders data points by start time, newest
+// first ("Data points in the response will be ordered by the interval start
+// time in descending order", see
 // https://developers.google.com/health/reference/rest/v4/users.dataTypes.dataPoints/list).
 // A page may be empty before the end of the results (AIP-158), so it follows
 // nextPageToken until a page holds a point or the results end.
-func (c *Client) newest(ctx context.Context, dataType, filter string) (dataPoint, bool, error) {
+func (c *Client) Newest(ctx context.Context, dt DataType, since time.Time) (DataPoint, bool, error) {
+	q, err := newQuery(dt, since, false)
+	if err != nil {
+		return DataPoint{}, false, err
+	}
 	token := ""
 	for range maxEmptyPages {
-		page, err := c.fetchPage(ctx, dataType, "dataPoints", filter, 1, token)
+		p, err := c.fetchPage(ctx, q, 1, token)
 		switch {
 		case err != nil:
-			return dataPoint{}, false, err
-		case len(page.DataPoints) > 0:
-			return page.DataPoints[0], true, nil
-		case page.NextPageToken == "":
-			return dataPoint{}, false, nil
+			return DataPoint{}, false, err
+		case len(p.points) > 0:
+			return p.points[0], true, nil
+		case p.next == "":
+			return DataPoint{}, false, nil
 		}
-		token = page.NextPageToken
+		token = p.next
 	}
-	return dataPoint{}, false, fmt.Errorf("%s/dataPoints: no data point after %d empty pages", dataType, maxEmptyPages)
+	return DataPoint{}, false, fmt.Errorf("%s/dataPoints: no data point after %d empty pages", dt, maxEmptyPages)
 }
 
-// fetchPage calls method ("dataPoints" for list, "dataPoints:reconcile") for one page.
-func (c *Client) fetchPage(ctx context.Context, dataType, method, filter string, pageSize int, pageToken string) (listResponse, error) {
-	q := url.Values{"filter": {filter}, "pageSize": {strconv.Itoa(pageSize)}}
-	if pageToken != "" {
-		q.Set("pageToken", pageToken)
+// All returns every data point of dt recorded at or after since. Types that
+// support reconcile are read through it: it merges overlapping sources
+// (e.g. phone and wearable) into one stream instead of returning both, so
+// sums don't count anything twice.
+func (c *Client) All(ctx context.Context, dt DataType, since time.Time) ([]DataPoint, error) {
+	q, err := newQuery(dt, since, true)
+	if err != nil {
+		return nil, err
 	}
-	u := c.baseURL + "/v4/users/me/dataTypes/" + dataType + "/" + method + "?" + q.Encode()
+	var all []DataPoint
+	token := ""
+	for {
+		p, err := c.fetchPage(ctx, q, allPageSize, token)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, p.points...)
+		if p.next == "" {
+			return all, nil
+		}
+		token = p.next
+	}
+}
+
+type query struct {
+	dt      DataType
+	version string // "v4" or "v4beta"
+	method  string // "dataPoints" (list) or "dataPoints:reconcile"
+	filter  string
+	loc     *time.Location // for the time of daily points
+}
+
+// newQuery builds the query for points of dt at or after since, through
+// reconcile when preferred and the type supports it.
+func newQuery(dt DataType, since time.Time, preferReconcile bool) (query, error) {
+	s, err := lookup(dt)
+	if err != nil {
+		return query{}, err
+	}
+	q := query{dt: dt, version: "v4", method: "dataPoints", filter: filter(dt, s.kind, since), loc: since.Location()}
+	if s.beta {
+		q.version = "v4beta"
+	}
+	if preferReconcile && s.reconcile {
+		q.method = "dataPoints:reconcile"
+	}
+	return q, nil
+}
+
+// filter returns the AIP-160 list filter for points of dt at or after since.
+func filter(dt DataType, k kind, since time.Time) string {
+	f := dt.filterField()
+	switch k {
+	case daily:
+		return fmt.Sprintf("%s.date >= %q", f, since.Format(time.DateOnly))
+	case interval:
+		return fmt.Sprintf("%s.interval.start_time >= %q", f, since.UTC().Format(time.RFC3339))
+	case civilSession:
+		return fmt.Sprintf("%s.interval.civil_start_time >= %q", f, since.Format("2006-01-02T15:04:05"))
+	case endTimeSession:
+		return fmt.Sprintf("%s.interval.end_time >= %q", f, since.UTC().Format(time.RFC3339))
+	default:
+		return fmt.Sprintf("%s.sample_time.physical_time >= %q", f, since.UTC().Format(time.RFC3339))
+	}
+}
+
+type page struct {
+	points []DataPoint
+	next   string
+}
+
+// fetchPage calls q's method for one page.
+func (c *Client) fetchPage(ctx context.Context, q query, pageSize int, pageToken string) (page, error) {
+	v := url.Values{"filter": {q.filter}, "pageSize": {strconv.Itoa(pageSize)}}
+	if pageToken != "" {
+		v.Set("pageToken", pageToken)
+	}
+	u := c.baseURL + "/" + q.version + "/users/me/dataTypes/" + string(q.dt) + "/" + q.method + "?" + v.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return listResponse{}, err
+		return page{}, err
 	}
 	resp, err := c.hc.Do(req)
 	if err != nil {
-		return listResponse{}, fmt.Errorf("%s/%s: %w", dataType, method, err)
+		return page{}, fmt.Errorf("%s/%s: %w", q.dt, q.method, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if err != nil {
-		return listResponse{}, fmt.Errorf("%s/%s: read body: %w", dataType, method, err)
+		return page{}, fmt.Errorf("%s/%s: read body: %w", q.dt, q.method, err)
 	}
 	if resp.StatusCode != http.StatusOK {
 		var apiErr struct {
@@ -187,11 +166,47 @@ func (c *Client) fetchPage(ctx context.Context, dataType, method, filter string,
 		} else {
 			msg = string(body[:min(len(body), 256)])
 		}
-		return listResponse{}, fmt.Errorf("%s/%s: HTTP %d: %s", dataType, method, resp.StatusCode, msg)
+		return page{}, fmt.Errorf("%s/%s: HTTP %d: %s", q.dt, q.method, resp.StatusCode, msg)
 	}
-	var page listResponse
-	if err := json.Unmarshal(body, &page); err != nil {
-		return listResponse{}, fmt.Errorf("%s/%s: decode response: %w", dataType, method, err)
+	var raw struct {
+		DataPoints    []json.RawMessage `json:"dataPoints"`
+		NextPageToken string            `json:"nextPageToken"`
 	}
-	return page, nil
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return page{}, fmt.Errorf("%s/%s: decode response: %w", q.dt, q.method, err)
+	}
+	p := page{next: raw.NextPageToken, points: make([]DataPoint, 0, len(raw.DataPoints))}
+	for _, r := range raw.DataPoints {
+		dp, ok, err := decodePoint(r, q.dt, q.loc)
+		if err != nil {
+			return page{}, fmt.Errorf("%s/%s: decode data point: %w", q.dt, q.method, err)
+		}
+		if ok {
+			p.points = append(p.points, dp)
+		}
+	}
+	return p, nil
+}
+
+// decodePoint decodes a data point and sets its Time from the time fields of
+// its dt member. A point without that member is dropped (ok false), so
+// callers can rely on it being set.
+func decodePoint(r json.RawMessage, dt DataType, loc *time.Location) (_ DataPoint, ok bool, _ error) {
+	var dp DataPoint
+	if err := json.Unmarshal(r, &dp); err != nil {
+		return DataPoint{}, false, err
+	}
+	if !dp.has(dt.unionField()) {
+		return DataPoint{}, false, nil
+	}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(r, &members); err != nil {
+		return DataPoint{}, false, err
+	}
+	var t Timing
+	if err := json.Unmarshal(members[dt.unionField()], &t); err != nil {
+		return DataPoint{}, false, err
+	}
+	dp.Time = t.at(loc)
+	return dp, true, nil
 }

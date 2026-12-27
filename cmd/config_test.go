@@ -1,8 +1,14 @@
 package main
 
 import (
+	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/monotek/google-health-connect-exporter/internal/collector"
+	"github.com/monotek/google-health-connect-exporter/internal/healthapi"
 )
 
 func envFrom(m map[string]string) func(string) string {
@@ -25,6 +31,12 @@ func TestLoadConfigAppliesDefaults(t *testing.T) {
 	}
 	if cfg.PollInterval != 5*time.Minute {
 		t.Errorf("PollInterval = %v, want 5m", cfg.PollInterval)
+	}
+	if cfg.SparseLookback != 30*24*time.Hour {
+		t.Errorf("SparseLookback = %v, want 720h", cfg.SparseLookback)
+	}
+	if !slices.Equal(cfg.DataTypes, collector.DataTypes()) {
+		t.Errorf("DataTypes = %v, want all supported", cfg.DataTypes)
 	}
 	if cfg.TokenFile != "token.json" {
 		t.Errorf("TokenFile = %q, want token.json", cfg.TokenFile)
@@ -52,23 +64,27 @@ func TestLoadConfigReadsOverrides(t *testing.T) {
 		"LISTEN_ADDRESS":         "127.0.0.1:9100",
 		"LOOKBACK":               "6h",
 		"POLL_INTERVAL":          "90s",
+		"SPARSE_LOOKBACK":        "168h",
+		"DATA_TYPES":             "heart-rate, steps,weight",
 	}))
 	if err != nil {
 		t.Fatalf("loadConfig: %v", err)
 	}
 	want := Config{
-		ClientID:      "id",
-		ClientSecret:  "secret",
-		RefreshToken:  "rt",
-		TokenFile:     "/data/token.json",
-		APIBaseURL:    "http://localhost:9999",
-		OAuthAuthURL:  "http://localhost:9998/auth",
-		OAuthTokenURL: "http://localhost:9998/token",
-		ListenAddress: "127.0.0.1:9100",
-		Lookback:      6 * time.Hour,
-		PollInterval:  90 * time.Second,
+		ClientID:       "id",
+		ClientSecret:   "secret",
+		RefreshToken:   "rt",
+		TokenFile:      "/data/token.json",
+		APIBaseURL:     "http://localhost:9999",
+		OAuthAuthURL:   "http://localhost:9998/auth",
+		OAuthTokenURL:  "http://localhost:9998/token",
+		ListenAddress:  "127.0.0.1:9100",
+		Lookback:       6 * time.Hour,
+		PollInterval:   90 * time.Second,
+		SparseLookback: 168 * time.Hour,
+		DataTypes:      []healthapi.DataType{"heart-rate", "steps", "weight"},
 	}
-	if cfg != want {
+	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("got %+v\nwant %+v", cfg, want)
 	}
 }
@@ -83,7 +99,7 @@ func TestLoadConfigRejectsMissingClientCredentials(t *testing.T) {
 }
 
 func TestLoadConfigRejectsInvalidDurations(t *testing.T) {
-	for _, key := range []string{"LOOKBACK", "POLL_INTERVAL"} {
+	for _, key := range []string{"LOOKBACK", "POLL_INTERVAL", "SPARSE_LOOKBACK"} {
 		for _, v := range []string{"yesterday", "-1h", "0s"} {
 			_, err := loadConfig(envFrom(map[string]string{
 				"GOOGLE_CLIENT_ID": "id", "GOOGLE_CLIENT_SECRET": "s", key: v,
@@ -92,5 +108,14 @@ func TestLoadConfigRejectsInvalidDurations(t *testing.T) {
 				t.Errorf("%s=%q: want error", key, v)
 			}
 		}
+	}
+}
+
+func TestLoadConfigRejectsUnknownDataType(t *testing.T) {
+	_, err := loadConfig(envFrom(map[string]string{
+		"GOOGLE_CLIENT_ID": "id", "GOOGLE_CLIENT_SECRET": "s", "DATA_TYPES": "heart-rate,blood-pressure",
+	}))
+	if err == nil || !strings.Contains(err.Error(), "blood-pressure") {
+		t.Errorf("want an error naming blood-pressure, got %v", err)
 	}
 }

@@ -56,11 +56,18 @@ func fakeGoogle(t *testing.T) *httptest.Server {
 		"heart-rate":               `{"dataPoints":[{"heartRate":{"sampleTime":{"physicalTime":"2026-12-26T08:00:00Z"},"beatsPerMinute":"72"}}]}`,
 		"daily-resting-heart-rate": `{"dataPoints":[{"dailyRestingHeartRate":{"date":{"year":2026,"month":12,"day":26},"beatsPerMinute":"58"}}]}`,
 		"heart-rate-variability":   `{"dataPoints":[{"heartRateVariability":{"sampleTime":{"physicalTime":"2026-12-26T03:10:00Z"},"rootMeanSquareOfSuccessiveDifferencesMilliseconds":44.2}}]}`,
+		"weight":                   `{"dataPoints":[{"weight":{"sampleTime":{"physicalTime":"2026-12-20T07:00:00Z"},"weightGrams":81250}}]}`,
+		"sleep":                    `{"dataPoints":[{"sleep":{"interval":{"startTime":"2026-12-25T22:00:00Z","endTime":"2026-12-26T06:00:00Z"},"summary":{"minutesAsleep":"420","stagesSummary":[{"type":"DEEP","minutes":"70"}]}}}]}`,
+	}
+	// v4beta-only data types.
+	beta := map[string]string{
+		"speed": `{"dataPoints":[{"speed":{"sampleTime":{"physicalTime":"2026-12-26T07:00:00Z"},"millimetersPerSecond":"3100"}}]}`,
 	}
 	// Steps come only from reconcile: a client that summed raw list results
 	// would fail here.
 	reconciled := map[string]string{
-		"steps": `{"dataPoints":[{"steps":{"count":"1000"}},{"steps":{"count":"100"}}]}`,
+		"steps":         `{"dataPoints":[{"steps":{"count":"1000"}},{"steps":{"count":"100"}}]}`,
+		"nutrition-log": `{"dataPoints":[{"nutritionLog":{"energy":{"kcal":520}}},{"nutritionLog":{"energy":{"kcal":80}}}]}`,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
@@ -95,6 +102,7 @@ func fakeGoogle(t *testing.T) *httptest.Server {
 	}
 	mux.HandleFunc("GET /v4/users/me/dataTypes/{type}/dataPoints", api(fixtures))
 	mux.HandleFunc("GET /v4/users/me/dataTypes/{type}/dataPoints:reconcile", api(reconciled))
+	mux.HandleFunc("GET /v4beta/users/me/dataTypes/{type}/dataPoints", api(beta))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv
@@ -137,6 +145,13 @@ func TestLoginThenServeMetrics(t *testing.T) {
 		`google_health_query_success{data_type="heart-rate-variability"} 1` + "\n",
 		`google_health_query_success{data_type="steps"} 1` + "\n",
 		`google_health_last_sample_timestamp_seconds{data_type="heart-rate"} 1.798272e+09` + "\n",
+		"google_health_weight_grams 81250\n",
+		"google_health_sleep_asleep_seconds 25200\n",
+		`google_health_sleep_stage_seconds{stage="deep"} 4200` + "\n",
+		"google_health_speed_meters_per_second 3.1\n",
+		"google_health_nutrition_today_kilocalories 600\n",
+		// No fixture: the fake API answers 400, which fails only this type.
+		`google_health_query_success{data_type="blood-glucose"} 0` + "\n",
 	} {
 		if !strings.Contains(metrics, want) {
 			t.Errorf("metrics lack %q", strings.TrimSpace(want))
@@ -192,6 +207,11 @@ func login(t *testing.T, env []string, google string) {
 		q := u.Query()
 		if q.Get("access_type") != "offline" || q.Get("code_challenge_method") != "S256" {
 			t.Errorf("consent URL lacks offline access or PKCE: %s", line)
+		}
+		for _, s := range []string{"activity_and_fitness", "health_metrics_and_measurements", "sleep", "nutrition", "mindfulness", "ecg", "irn"} {
+			if !strings.Contains(q.Get("scope"), "googlehealth."+s+".readonly") {
+				t.Errorf("consent URL lacks the %s scope: %s", s, q.Get("scope"))
+			}
 		}
 		cb := q.Get("redirect_uri") + "?" + url.Values{"code": {authCode}, "state": {q.Get("state")}}.Encode()
 		resp, err := http.Get(cb)
