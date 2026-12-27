@@ -85,7 +85,7 @@ enum values in lower case.
 | `heart-rate-notification` | `google_health_heart_rate_notifications{type="high\|low"}`: count in the window |
 | `irregular-rhythm-notification` | `google_health_irregular_rhythm_notifications`: count in the window (needs the IRN scope) |
 
-**Daily totals** (since local midnight)
+**Daily totals** (since local midnight; durations count only the part of an interval after midnight)
 
 | Data type | Metrics |
 | --- | --- |

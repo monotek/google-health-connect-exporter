@@ -137,7 +137,7 @@ func (c *Collector) Poll(ctx context.Context) {
 // read queries one data type and returns its metrics, including its
 // query_success. A data point its signal can't handle fails the data type
 // instead of crashing the exporter.
-func (c *Collector) read(ctx context.Context, dt healthapi.DataType, since time.Time) (ms []prometheus.Metric) {
+func (c *Collector) read(ctx context.Context, dt healthapi.DataType, from time.Time) (ms []prometheus.Metric) {
 	defer func() {
 		if r := recover(); r != nil {
 			slog.Error("data point not understood", "data_type", dt, "panic", r)
@@ -153,15 +153,19 @@ func (c *Collector) read(ctx context.Context, dt healthapi.DataType, since time.
 	if sig.newest != nil {
 		var p healthapi.DataPoint
 		var ok bool
-		if p, ok, err = c.src.Newest(ctx, dt, since); err == nil && ok {
+		if p, ok, err = c.src.Newest(ctx, dt, from); err == nil && ok {
 			if values = sig.newest(p); len(values) > 0 {
 				sampled = p.Time
 			}
 		}
 	} else {
+		since := from
+		if sig.spans {
+			since = from.Add(-24 * time.Hour)
+		}
 		var pts []healthapi.DataPoint
 		if pts, err = c.src.All(ctx, dt, since); err == nil {
-			values = sig.all(pts)
+			values = sig.all(pts, from)
 			if sig.stamp {
 				for _, p := range pts {
 					if p.Time.After(sampled) {

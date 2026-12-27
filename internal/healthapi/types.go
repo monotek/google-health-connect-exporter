@@ -207,7 +207,14 @@ type SkinTemperatureSensors struct {
 
 // SkinTemperatureReading is the reading of one sensor.
 type SkinTemperatureReading struct {
-	TemperatureCelsius float64 `json:"temperatureCelsius"`
+	TemperatureCelsius float64         `json:"temperatureCelsius"`
+	Metadata           *SensorMetadata `json:"metadata"`
+}
+
+// SensorMetadata says which sensor took a reading, e.g. SKIN_TEMPERATURE_SENSOR
+// or INTERNAL_DEVICE_TEMPERATURE_SENSOR.
+type SensorMetadata struct {
+	SensorType string `json:"sensorType"`
 }
 
 // DailyRestingHeartRate is the resting heart rate of a day.

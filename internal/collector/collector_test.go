@@ -157,8 +157,16 @@ func TestSignals(t *testing.T) {
 			want: map[string]float64{"google_health_oxygen_saturation_ratio": 0.965, sampleTS("oxygen-saturation"): 1798272000}},
 		{dt: "respiratory-rate-sleep-summary", newest: &healthapi.DataPoint{Time: at, RespiratoryRateSleepSummary: &healthapi.RespiratoryRateSleepSummary{FullSleepStats: &healthapi.RespiratoryRateStats{BreathsPerMinute: 14.5}}},
 			want: map[string]float64{"google_health_sleep_respiratory_rate_breaths_per_minute": 14.5, sampleTS("respiratory-rate-sleep-summary"): 1798272000}},
-		{dt: "skin-temperature-sensors", newest: &healthapi.DataPoint{Time: at, SkinTemperatureSensors: &healthapi.SkinTemperatureSensors{SensorData: []healthapi.SkinTemperatureReading{{TemperatureCelsius: 33.1}, {TemperatureCelsius: 30}}}},
+		{dt: "skin-temperature-sensors", newest: &healthapi.DataPoint{Time: at, SkinTemperatureSensors: &healthapi.SkinTemperatureSensors{SensorData: []healthapi.SkinTemperatureReading{
+			{TemperatureCelsius: 38.5, Metadata: &healthapi.SensorMetadata{SensorType: "INTERNAL_DEVICE_TEMPERATURE_SENSOR"}},
+			{TemperatureCelsius: 33.1, Metadata: &healthapi.SensorMetadata{SensorType: "SKIN_TEMPERATURE_SENSOR"}}}}},
 			want: map[string]float64{"google_health_skin_temperature_celsius": 33.1, sampleTS("skin-temperature-sensors"): 1798272000}},
+		{dt: "skin-temperature-sensors", newest: &healthapi.DataPoint{Time: at, SkinTemperatureSensors: &healthapi.SkinTemperatureSensors{SensorData: []healthapi.SkinTemperatureReading{
+			{TemperatureCelsius: 38.5, Metadata: &healthapi.SensorMetadata{SensorType: "INTERNAL_DEVICE_TEMPERATURE_SENSOR"}}}}},
+			want: map[string]float64{}}, // only the device's own temperature: not skin
+		{dt: "skin-temperature-sensors", newest: &healthapi.DataPoint{Time: at, SkinTemperatureSensors: &healthapi.SkinTemperatureSensors{SensorData: []healthapi.SkinTemperatureReading{
+			{TemperatureCelsius: 32.4}}}},
+			want: map[string]float64{"google_health_skin_temperature_celsius": 32.4, sampleTS("skin-temperature-sensors"): 1798272000}}, // no sensor type: assume skin
 		{dt: "daily-resting-heart-rate", newest: &healthapi.DataPoint{Time: at, DailyRestingHeartRate: &healthapi.DailyRestingHeartRate{BeatsPerMinute: 58}},
 			want: map[string]float64{"google_health_resting_heart_rate_bpm": 58, sampleTS("daily-resting-heart-rate"): 1798272000}},
 		{dt: "daily-heart-rate-variability", newest: &healthapi.DataPoint{Time: at, DailyHeartRateVariability: &healthapi.DailyHeartRateVariability{
@@ -304,8 +312,12 @@ func TestSignals(t *testing.T) {
 			}},
 		{dt: "sedentary-period", all: []healthapi.DataPoint{
 			{SedentaryPeriod: &healthapi.SedentaryPeriod{Timing: span("2026-12-26T06:00:00Z", "2026-12-26T07:00:00Z")}},
-			{SedentaryPeriod: &healthapi.SedentaryPeriod{Timing: span("2026-12-26T09:00:00Z", "2026-12-26T09:15:00Z")}}},
-			want: map[string]float64{"google_health_sedentary_today_seconds": 4500}},
+			{SedentaryPeriod: &healthapi.SedentaryPeriod{Timing: span("2026-12-26T09:00:00Z", "2026-12-26T09:15:00Z")}},
+			// Local midnight is 25.12. 23:00 UTC: 10 of these 20 minutes are today.
+			{SedentaryPeriod: &healthapi.SedentaryPeriod{Timing: span("2026-12-25T22:50:00Z", "2026-12-25T23:10:00Z")}},
+			// Yesterday only.
+			{SedentaryPeriod: &healthapi.SedentaryPeriod{Timing: span("2026-12-25T20:00:00Z", "2026-12-25T21:00:00Z")}}},
+			want: map[string]float64{"google_health_sedentary_today_seconds": 5100}},
 		{dt: "time-in-heart-rate-zone", all: []healthapi.DataPoint{
 			{TimeInHeartRateZone: &healthapi.TimeInHeartRateZone{Timing: span("2026-12-26T07:00:00Z", "2026-12-26T07:20:00Z"), Type: "MODERATE"}},
 			{TimeInHeartRateZone: &healthapi.TimeInHeartRateZone{Timing: span("2026-12-26T07:20:00Z", "2026-12-26T07:25:00Z"), Type: "PEAK"}}},
@@ -384,6 +396,12 @@ func TestCollectorQueriesEachTypeOverItsWindow(t *testing.T) {
 	polled(t, src, "heart-rate", "weight", "steps", "nutrition-log", "irregular-rhythm-notification")
 
 	midnight := time.Date(2026, 12, 26, 0, 0, 0, 0, berlin)
+	polled(t, src, "sedentary-period")
+	// Duration totals look back a day before midnight for intervals that
+	// started yesterday, and clip them to today.
+	if got, want := src.since["sedentary-period"], midnight.Add(-24*time.Hour); !got.Equal(want) {
+		t.Errorf("sedentary-period since = %v, want %v", got, want)
+	}
 	for dt, want := range map[healthapi.DataType]time.Time{
 		"heart-rate":                    now.Add(-24 * time.Hour),
 		"weight":                        now.Add(-30 * 24 * time.Hour),

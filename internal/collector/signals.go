@@ -25,8 +25,12 @@ const (
 type signal struct {
 	window window
 	newest func(healthapi.DataPoint) []value
-	all    func([]healthapi.DataPoint) []value
+	all    func(pts []healthapi.DataPoint, from time.Time) []value
 	stamp  bool // for all: also expose the newest point's time
+	// spans: all sums interval durations. Intervals may start before the
+	// window (e.g. 23:50 to 00:10), so they are read from a day earlier and
+	// clipped to from, the window's start.
+	spans bool
 }
 
 type value struct {
@@ -82,6 +86,21 @@ func sum(pts []healthapi.DataPoint, f func(healthapi.DataPoint) float64) float64
 }
 
 func minutesToSeconds(m healthapi.Int64) float64 { return float64(m) * 60 }
+
+// secondsFrom returns the part of iv after from, in seconds.
+func secondsFrom(iv *healthapi.Interval, from time.Time) float64 {
+	if iv == nil {
+		return 0
+	}
+	start := iv.StartTime
+	if start.Before(from) {
+		start = from
+	}
+	if !iv.EndTime.After(start) {
+		return 0
+	}
+	return iv.EndTime.Sub(start).Seconds()
+}
 
 const (
 	inLookback = " (newest in the lookback window)"
@@ -174,10 +193,21 @@ var signals = map[healthapi.DataType]signal{
 		return one(sleepRespiratory, p.RespiratoryRateSleepSummary.FullSleepStats.BreathsPerMinute)
 	}},
 	"skin-temperature-sensors": {window: recent, newest: func(p healthapi.DataPoint) []value {
-		if len(p.SkinTemperatureSensors.SensorData) == 0 {
+		// Prefer a skin sensor; a reading without a sensor type counts as
+		// skin, but never the device's internal temperature.
+		var pick *healthapi.SkinTemperatureReading
+		for i, r := range p.SkinTemperatureSensors.SensorData {
+			switch {
+			case r.Metadata != nil && r.Metadata.SensorType == "SKIN_TEMPERATURE_SENSOR":
+				return one(skinTemp, r.TemperatureCelsius)
+			case pick == nil && (r.Metadata == nil || r.Metadata.SensorType == "" || r.Metadata.SensorType == "SENSOR_TYPE_UNSPECIFIED"):
+				pick = &p.SkinTemperatureSensors.SensorData[i]
+			}
+		}
+		if pick == nil {
 			return nil
 		}
-		return one(skinTemp, p.SkinTemperatureSensors.SensorData[0].TemperatureCelsius)
+		return one(skinTemp, pick.TemperatureCelsius)
 	}},
 	"daily-resting-heart-rate": {window: recent, newest: func(p healthapi.DataPoint) []value {
 		return one(resting, float64(p.DailyRestingHeartRate.BeatsPerMinute))
@@ -293,33 +323,33 @@ var signals = map[healthapi.DataType]signal{
 		e := p.Electrocardiogram
 		return append(one(ecgInfo, 1, label(e.ResultClassification)), opt(ecgHeartRate, e.BeatsPerMinuteAvg, 1)...)
 	}},
-	"heart-rate-notification": {window: sparse, stamp: true, all: func(pts []healthapi.DataPoint) []value {
+	"heart-rate-notification": {window: sparse, stamp: true, all: func(pts []healthapi.DataPoint, _ time.Time) []value {
 		counts := map[string]float64{}
 		for _, p := range pts {
 			counts[label(p.HeartRateNotification.NotificationType)]++
 		}
 		return perLabel(hrNotifications, []string{"high", "low"}, counts)
 	}},
-	"irregular-rhythm-notification": {window: sparse, stamp: true, all: func(pts []healthapi.DataPoint) []value {
+	"irregular-rhythm-notification": {window: sparse, stamp: true, all: func(pts []healthapi.DataPoint, _ time.Time) []value {
 		return one(irnCount, float64(len(pts)))
 	}},
 
-	"steps": {window: today, all: func(pts []healthapi.DataPoint) []value {
+	"steps": {window: today, all: func(pts []healthapi.DataPoint, _ time.Time) []value {
 		return one(steps, sum(pts, func(p healthapi.DataPoint) float64 { return float64(p.Steps.Count) }))
 	}},
-	"distance": {window: today, all: func(pts []healthapi.DataPoint) []value {
+	"distance": {window: today, all: func(pts []healthapi.DataPoint, _ time.Time) []value {
 		return one(distance, sum(pts, func(p healthapi.DataPoint) float64 { return float64(p.Distance.Millimeters) / 1000 }))
 	}},
-	"floors": {window: today, all: func(pts []healthapi.DataPoint) []value {
+	"floors": {window: today, all: func(pts []healthapi.DataPoint, _ time.Time) []value {
 		return one(floors, sum(pts, func(p healthapi.DataPoint) float64 { return float64(p.Floors.Count) }))
 	}},
-	"altitude": {window: today, all: func(pts []healthapi.DataPoint) []value {
+	"altitude": {window: today, all: func(pts []healthapi.DataPoint, _ time.Time) []value {
 		return one(altitude, sum(pts, func(p healthapi.DataPoint) float64 { return float64(p.Altitude.GainMillimeters) / 1000 }))
 	}},
-	"active-energy-burned": {window: today, all: func(pts []healthapi.DataPoint) []value {
+	"active-energy-burned": {window: today, all: func(pts []healthapi.DataPoint, _ time.Time) []value {
 		return one(activeEnergy, sum(pts, func(p healthapi.DataPoint) float64 { return p.ActiveEnergyBurned.Kcal }))
 	}},
-	"active-minutes": {window: today, all: func(pts []healthapi.DataPoint) []value {
+	"active-minutes": {window: today, all: func(pts []healthapi.DataPoint, _ time.Time) []value {
 		sums := map[string]float64{}
 		for _, p := range pts {
 			for _, l := range p.ActiveMinutes.ByActivityLevel {
@@ -328,38 +358,38 @@ var signals = map[healthapi.DataType]signal{
 		}
 		return perLabel(activeTime, []string{"light", "moderate", "vigorous"}, sums)
 	}},
-	"active-zone-minutes": {window: today, all: func(pts []healthapi.DataPoint) []value {
+	"active-zone-minutes": {window: today, all: func(pts []healthapi.DataPoint, _ time.Time) []value {
 		sums := map[string]float64{}
 		for _, p := range pts {
 			sums[label(p.ActiveZoneMinutes.HeartRateZone)] += float64(p.ActiveZoneMinutes.ActiveZoneMinutes)
 		}
 		return perLabel(azm, []string{"fat_burn", "cardio", "peak"}, sums)
 	}},
-	"activity-level": {window: today, all: func(pts []healthapi.DataPoint) []value {
+	"activity-level": {window: today, spans: true, all: func(pts []healthapi.DataPoint, from time.Time) []value {
 		sums := map[string]float64{}
 		for _, p := range pts {
-			sums[label(p.ActivityLevel.Type)] += p.ActivityLevel.Interval.Duration().Seconds()
+			sums[label(p.ActivityLevel.Type)] += secondsFrom(p.ActivityLevel.Interval, from)
 		}
 		return perLabel(activityTime, []string{"sedentary", "lightly_active", "moderately_active", "very_active"}, sums)
 	}},
-	"sedentary-period": {window: today, all: func(pts []healthapi.DataPoint) []value {
-		return one(sedentary, sum(pts, func(p healthapi.DataPoint) float64 { return p.SedentaryPeriod.Interval.Duration().Seconds() }))
+	"sedentary-period": {window: today, spans: true, all: func(pts []healthapi.DataPoint, from time.Time) []value {
+		return one(sedentary, sum(pts, func(p healthapi.DataPoint) float64 { return secondsFrom(p.SedentaryPeriod.Interval, from) }))
 	}},
-	"time-in-heart-rate-zone": {window: today, all: func(pts []healthapi.DataPoint) []value {
+	"time-in-heart-rate-zone": {window: today, spans: true, all: func(pts []healthapi.DataPoint, from time.Time) []value {
 		sums := map[string]float64{}
 		for _, p := range pts {
-			sums[label(p.TimeInHeartRateZone.Type)] += p.TimeInHeartRateZone.Interval.Duration().Seconds()
+			sums[label(p.TimeInHeartRateZone.Type)] += secondsFrom(p.TimeInHeartRateZone.Interval, from)
 		}
 		return perLabel(zoneTime, []string{"light", "moderate", "vigorous", "peak"}, sums)
 	}},
-	"swim-lengths-data": {window: today, all: func(pts []healthapi.DataPoint) []value {
+	"swim-lengths-data": {window: today, all: func(pts []healthapi.DataPoint, _ time.Time) []value {
 		return append(one(swimLengths, float64(len(pts))),
 			one(swimStrokes, sum(pts, func(p healthapi.DataPoint) float64 { return float64(p.SwimLengthsData.StrokeCount) }))...)
 	}},
-	"hydration-log": {window: today, all: func(pts []healthapi.DataPoint) []value {
+	"hydration-log": {window: today, all: func(pts []healthapi.DataPoint, _ time.Time) []value {
 		return one(hydration, sum(pts, func(p healthapi.DataPoint) float64 { return p.HydrationLog.AmountConsumed.Milliliters / 1000 }))
 	}},
-	"nutrition-log": {window: today, all: func(pts []healthapi.DataPoint) []value {
+	"nutrition-log": {window: today, all: func(pts []healthapi.DataPoint, _ time.Time) []value {
 		var kcal float64
 		grams := map[string]float64{}
 		for _, p := range pts {
