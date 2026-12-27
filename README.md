@@ -27,6 +27,9 @@ Hilo band ─▶ Hilo app ─▶ Health Connect ─▶ Google Health app ─▶ 
    curl -s localhost:8080/metrics | grep '^google_health'
    ```
 
+On Kubernetes, install the [prometheus-google-health-exporter](docs/deployment.md#helm) Helm chart
+from prometheus-community.
+
 ## Metrics
 
 Some examples; [docs/configuration.md](docs/configuration.md#metrics) lists all of them.
@@ -56,5 +59,5 @@ limits polling, and the login scopes, to the ones you use.
 
 - [Google Cloud setup](docs/google-cloud-setup.md): OAuth client, scopes, refresh token
 - [Configuration and metrics](docs/configuration.md): polling, environment variables, Prometheus, Grafana, alerts
-- [Deployment](docs/deployment.md): Docker and Kubernetes
+- [Deployment](docs/deployment.md): Docker, Kubernetes and the Helm chart
 - [Development](docs/development.md): make targets, layout, tests, CI and releases
