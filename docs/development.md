@@ -48,16 +48,29 @@ Tests run against in-process fake servers and never call Google:
 ## API notes
 
 - `GET /v4/users/me/dataTypes/{type}/dataPoints` (list) returns data points newest first, so
-  `pageSize=1` gives the latest reading, usually in one call. Heart rate, resting heart rate and HRV
-  use it. A page may come back empty with a `nextPageToken` before the results end (AIP-158), so the
-  client follows up to 10 empty pages before it reports an error.
-- Steps use `GET .../dataPoints:reconcile`, which merges overlapping sources (phone and wearable)
-  instead of returning both, so summing them doesn't count steps twice.
+  `pageSize=1` gives the latest reading, usually in one call. `Newest` uses it for every data type.
+  A page may come back empty with a `nextPageToken` before the results end (AIP-158), so the client
+  follows up to 10 empty pages before it reports an error.
+- `All` (daily totals and notification counts) uses `GET .../dataPoints:reconcile` for every data
+  type that supports it. Reconcile merges overlapping sources (phone and wearable) instead of
+  returning both, so sums don't count anything twice. ECG and irregular rhythm notifications have no
+  reconcile and use list.
+- Some data types exist only in `v4beta` (`/v4beta/users/me/...`); `specs` marks them.
+- The filter's time field depends on the data type: `sample_time.physical_time` for samples,
+  `interval.start_time` for intervals, `date` for daily data, `interval.civil_start_time` (local
+  time, no zone) for sessions, and `interval.end_time` for sleep.
 - Filter field names are snake_case (`heart_rate.sample_time.physical_time`) while the path uses
   kebab-case (`heart-rate`). Hyphens in the filter cause HTTP 400.
 - int64 fields (`beatsPerMinute`, `count`) arrive as JSON strings; HRV values are plain numbers.
-- Adding a data type: extend `dataPoint` in `internal/healthapi/client.go`, add a method and a
-  `Source` method, and check that its scope is in `cmd/main.go`.
+- Adding a data type:
+  1. add it to `specs` in `internal/healthapi/datatypes.go` with its kind (which time field the
+     filter uses), scope, whether it's v4beta-only and whether it supports reconcile;
+  2. add its JSON struct to `DataPoint` in `internal/healthapi/types.go` (only the fields you use);
+  3. add it to `signals` in `internal/collector/signals.go`: its window (`recent`, `sparse` or
+     `today`) and how its points turn into metrics, plus a worked example in `TestSignals` (the test
+     fails without one);
+  4. list its metrics in [configuration.md](configuration.md#metrics).
+  `login` picks up its scope from `specs`.
 
 ## CI and releases
 

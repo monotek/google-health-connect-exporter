@@ -30,13 +30,6 @@ import (
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
-// scopes covers heart rate, resting heart rate, HRV (health metrics) and
-// steps (activity). See https://developers.google.com/health/scopes
-var scopes = []string{
-	"https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly",
-	"https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly",
-}
-
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -82,6 +75,12 @@ func setup() (Config, *oauth2.Config, error) {
 	if err != nil {
 		return Config{}, nil, err
 	}
+	// Request only the scopes the configured data types need, see
+	// https://developers.google.com/health/scopes
+	scopes, err := healthapi.Scopes(cfg.DataTypes)
+	if err != nil {
+		return Config{}, nil, err
+	}
 	return cfg, &oauth2.Config{
 		ClientID:     cfg.ClientID,
 		ClientSecret: cfg.ClientSecret,
@@ -122,7 +121,15 @@ func serve(ctx context.Context, cfg Config, oc *oauth2.Config) error {
 	}
 	api := healthapi.New(cfg.APIBaseURL, auth.NewClient(auth.TokenSource(ctx, oc, tok)))
 
-	coll := collector.New(api, cfg.Lookback, time.Now)
+	coll, err := collector.New(api, collector.Options{
+		Lookback:       cfg.Lookback,
+		SparseLookback: cfg.SparseLookback,
+		DataTypes:      cfg.DataTypes,
+		Now:            time.Now,
+	})
+	if err != nil {
+		return err
+	}
 	go coll.Run(ctx, cfg.PollInterval)
 
 	reg := prometheus.NewRegistry()

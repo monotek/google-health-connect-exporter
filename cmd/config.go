@@ -3,9 +3,14 @@ package main
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"golang.org/x/oauth2/google"
+
+	"github.com/monotek/google-health-connect-exporter/internal/collector"
+	"github.com/monotek/google-health-connect-exporter/internal/healthapi"
 )
 
 // Config holds the exporter settings, read from environment variables.
@@ -20,6 +25,10 @@ type Config struct {
 	ListenAddress string
 	Lookback      time.Duration
 	PollInterval  time.Duration
+	// SparseLookback is the lookback for data recorded now and then.
+	SparseLookback time.Duration
+	// DataTypes are the data types to poll, all supported ones by default.
+	DataTypes []healthapi.DataType
 }
 
 func loadConfig(getenv func(string) string) (Config, error) {
@@ -56,5 +65,28 @@ func loadConfig(getenv func(string) string) (Config, error) {
 	if cfg.PollInterval, err = positive("POLL_INTERVAL", "5m"); err != nil {
 		return Config{}, err
 	}
+	if cfg.SparseLookback, err = positive("SPARSE_LOOKBACK", "720h"); err != nil {
+		return Config{}, err
+	}
+	if cfg.DataTypes, err = dataTypes(getenv("DATA_TYPES")); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
+}
+
+// dataTypes parses a comma-separated list of data types; empty means all.
+func dataTypes(list string) ([]healthapi.DataType, error) {
+	if strings.TrimSpace(list) == "" {
+		return collector.DataTypes(), nil
+	}
+	supported := collector.DataTypes()
+	var out []healthapi.DataType
+	for _, s := range strings.Split(list, ",") {
+		dt := healthapi.DataType(strings.TrimSpace(s))
+		if !slices.Contains(supported, dt) {
+			return nil, fmt.Errorf("DATA_TYPES: unsupported data type %q", dt)
+		}
+		out = append(out, dt)
+	}
+	return out, nil
 }

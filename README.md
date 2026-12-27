@@ -1,8 +1,9 @@
 # google-health-connect-exporter
 
 Prometheus exporter for health data from the [Google Health API](https://developers.google.com/health)
-(v4): heart rate, resting heart rate, HRV and steps. Built for a Hilo band (formerly Aktiia), but it
-works with anything that syncs to Google Health.
+(v4): every data type the API can read, about 40 of them: heart rate, HRV, SpO2, sleep, weight,
+steps, workouts, nutrition and more. Built for a Hilo band (formerly Aktiia), but it works with
+anything that syncs to Google Health.
 
 It polls the API in the background (every 5 minutes by default) and serves the last result, so
 Prometheus scrapes never add API calls. A [Grafana dashboard](dashboards/google-health.json) is included.
@@ -28,15 +29,20 @@ Hilo band ─▶ Hilo app ─▶ Health Connect ─▶ Google Health app ─▶ 
 
 ## Metrics
 
+Some examples; [docs/configuration.md](docs/configuration.md#metrics) lists all of them.
+
 | Metric | Description |
 | --- | --- |
 | `google_health_heart_rate_bpm` | Newest heart rate reading |
 | `google_health_resting_heart_rate_bpm` | Newest daily resting heart rate |
-| `google_health_hrv_rmssd_milliseconds` | Newest HRV reading (RMSSD) |
+| `google_health_oxygen_saturation_ratio` | Newest SpO2 reading |
+| `google_health_sleep_asleep_seconds` | Time asleep in the last sleep |
+| `google_health_weight_grams` | Newest weight |
 | `google_health_steps_today` | Steps since local midnight |
-| `google_health_last_sample_timestamp_seconds{data_type}` | Time of the reading behind each value |
-| `google_health_query_success{data_type}` | Whether the last API poll worked |
-| `google_health_last_poll_timestamp_seconds` | Time of the last API poll |
+| `google_health_query_success{data_type}` | Whether the last API poll of each data type worked |
+
+Most data types stay empty unless a device or app writes them to Health Connect. `DATA_TYPES`
+limits polling, and the login scopes, to the ones you use.
 
 ## Limitations
 

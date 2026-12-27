@@ -36,13 +36,24 @@ In *Google Auth Platform* (formerly *APIs & Services → OAuth consent screen*):
 
 1. **Branding**: app name (e.g. `Google Health Exporter`), your e-mail as support and developer contact.
 2. **Audience**: user type **External**. Under **Test users**, add your own Google account.
-3. **Data Access → Add or remove scopes**: add these two scopes. If they are not listed, paste them
-   into *Manually add scopes*:
+3. **Data Access → Add or remove scopes**: add the scopes for the data you want. If they are not
+   listed, paste them into *Manually add scopes*. All of them start with
+   `https://www.googleapis.com/auth/googlehealth.`:
 
    | Scope | Used for |
    |---|---|
-   | `https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly` | heart rate, resting heart rate, HRV |
-   | `https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly` | steps |
+   | `health_metrics_and_measurements.readonly` | heart rate, HRV, resting heart rate, SpO2, breathing rate, heart rate zones and notifications, weight, body fat, height, blood glucose, temperatures |
+   | `activity_and_fitness.readonly` | steps, distance, floors, altitude, energy burned, active minutes, activity levels, VO2 max, running metrics, swimming, workouts |
+   | `sleep.readonly` | sleep |
+   | `nutrition.readonly` | hydration and nutrition logs |
+   | `mindfulness.readonly` | mindfulness sessions |
+   | `ecg.readonly` | ECG recordings |
+   | `irn.readonly` | irregular rhythm notifications |
+
+   `login` asks for the scopes of all data types in `DATA_TYPES` (all by default). On the consent
+   screen you can untick scopes you don't want to grant; their data types then report
+   `google_health_query_success 0`. To stop asking for them, set `DATA_TYPES` to the data types you
+   want before `login`.
 
 ### Testing vs. production: the 7-day expiry
 
