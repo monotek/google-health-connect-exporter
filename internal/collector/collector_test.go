@@ -547,3 +547,124 @@ func TestRunPollsImmediatelyAndStopsWithContext(t *testing.T) {
 		t.Fatal("Run did not return after cancel")
 	}
 }
+
+// blockingSource holds every call until release is closed or the call's
+// context ends, and records how many calls were in flight at once.
+type blockingSource struct {
+	release chan struct{}
+
+	mu       sync.Mutex
+	inFlight int
+	peak     int
+	calls    int
+}
+
+func (b *blockingSource) block(ctx context.Context) error {
+	b.mu.Lock()
+	b.inFlight++
+	b.calls++
+	b.peak = max(b.peak, b.inFlight)
+	b.mu.Unlock()
+	defer func() {
+		b.mu.Lock()
+		b.inFlight--
+		b.mu.Unlock()
+	}()
+	select {
+	case <-b.release:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (b *blockingSource) Newest(ctx context.Context, _ healthapi.DataType, _ time.Time) (healthapi.DataPoint, bool, error) {
+	return healthapi.DataPoint{}, false, b.block(ctx)
+}
+
+func (b *blockingSource) All(ctx context.Context, _ healthapi.DataType, _ time.Time) ([]healthapi.DataPoint, error) {
+	return nil, b.block(ctx)
+}
+
+// waitInFlight waits until n calls are in flight.
+func (b *blockingSource) waitInFlight(t *testing.T, n int) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		b.mu.Lock()
+		got := b.inFlight
+		b.mu.Unlock()
+		if got >= n {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d calls in flight, want %d", got, n)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// callLimit mirrors the collector's limit on API calls in flight.
+const callLimit = 8
+
+// startPoll starts one poll over all data types. When the test ends, the
+// poll is cancelled, so a failed test doesn't leave it blocked.
+func startPoll(t *testing.T, ctx context.Context, src collector.Source) (*collector.Collector, chan struct{}) {
+	t.Helper()
+	if n := len(collector.DataTypes()); n <= callLimit {
+		t.Fatalf("only %d data types: the limit of %d is never reached", n, callLimit)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	t.Cleanup(cancel)
+	c, err := collector.New(src, options())
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { c.Poll(ctx); close(done) }()
+	return c, done
+}
+
+func waitDone(t *testing.T, done chan struct{}, what string) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal(what)
+	}
+}
+
+func TestPollRunsAtMostCallLimitCallsAtOnce(t *testing.T) {
+	src := &blockingSource{release: make(chan struct{})}
+	_, done := startPoll(t, context.Background(), src)
+
+	src.waitInFlight(t, callLimit)
+	time.Sleep(50 * time.Millisecond) // room for one call too many to start
+	close(src.release)
+	waitDone(t, done, "Poll did not return after release")
+
+	if src.peak != callLimit {
+		t.Errorf("peak in-flight calls = %d, want %d", src.peak, callLimit)
+	}
+	if src.calls != len(collector.DataTypes()) {
+		t.Errorf("%d calls, want one per data type (%d)", src.calls, len(collector.DataTypes()))
+	}
+}
+
+func TestPollEndsWhenCancelledWithCallsQueued(t *testing.T) {
+	src := &blockingSource{release: make(chan struct{})}
+	ctx, cancel := context.WithCancel(context.Background())
+	c, done := startPoll(t, ctx, src)
+
+	src.waitInFlight(t, callLimit)
+	cancel()
+	waitDone(t, done, "Poll did not return after cancel")
+
+	got := values(t, c)
+	for _, dt := range collector.DataTypes() {
+		key := fmt.Sprintf(`google_health_query_success{data_type="%s"}`, dt)
+		if v, ok := got[key]; !ok || v != 0 {
+			t.Errorf("%s = %v (present %v), want 0", key, v, ok)
+		}
+	}
+}

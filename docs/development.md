@@ -33,9 +33,11 @@ Run `make help` for the list:
 
 Tests run against in-process fake servers and never call Google:
 
-- `internal/healthapi`: request paths, AIP-160 filters, paging, int64 values sent as JSON strings, API errors.
+- `internal/healthapi`: request paths, AIP-160 filters, paging, int64 values sent as JSON strings, API errors,
+  and an API-shaped JSON fixture per data type that must decode into the expected values.
 - `internal/collector`: metric names and values, lookback and local-midnight windows, per-type failures,
-  scrapes served from the last poll without API calls.
+  scrapes served from the last poll without API calls, at most 8 API calls at once, and a poll that
+  ends when cancelled with calls still queued.
 - `internal/auth`: callback state check, code exchange with PKCE, denied consent, token file permissions,
   refresh deadlines, and no credentials sent across redirects (API client, code exchange, refresh).
 - `cmd`: environment parsing and defaults.
@@ -65,7 +67,9 @@ Tests run against in-process fake servers and never call Google:
 - Adding a data type:
   1. add it to `specs` in `internal/healthapi/datatypes.go` with its kind (which time field the
      filter uses), scope, whether it's v4beta-only and whether it supports reconcile;
-  2. add its JSON struct to `DataPoint` in `internal/healthapi/types.go` (only the fields you use);
+  2. add its JSON struct to `DataPoint` in `internal/healthapi/types.go` (only the fields you use),
+     plus an API-shaped fixture in `decodeFixtures` in `internal/healthapi/fixtures_test.go` (the test
+     fails without one);
   3. add it to `signals` in `internal/collector/signals.go`: its window (`recent`, `sparse` or
      `today`) and how its points turn into metrics, plus a worked example in `TestSignals` (the test
      fails without one);
