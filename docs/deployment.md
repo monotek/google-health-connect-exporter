@@ -30,8 +30,9 @@ docker run --rm -it --network host --user "$(id -u)" -v "$PWD/data:/data" \
 ### Helm
 
 The [prometheus-google-health-exporter](https://github.com/prometheus-community/helm-charts/tree/main/charts/prometheus-google-health-exporter)
-chart in the prometheus-community repository deploys the exporter. Put the credentials in a secret
-of your own, so they stay out of your values:
+chart in the prometheus-community repository deploys the exporter. It is published as an OCI
+artifact at `oci://ghcr.io/prometheus-community/charts/prometheus-google-health-exporter`. Put the
+credentials in a secret of your own, so they stay out of your values:
 
 ```sh
 kubectl create secret generic google-health-exporter \
@@ -55,8 +56,8 @@ serviceMonitor:
 ```
 
 ```sh
-helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
-helm install google-health-exporter prometheus-community/prometheus-google-health-exporter -f values.yaml
+helm install google-health-exporter \
+  oci://ghcr.io/prometheus-community/charts/prometheus-google-health-exporter -f values.yaml
 ```
 
 The `config` values map to the environment variables in [configuration.md](configuration.md), and
