@@ -32,6 +32,9 @@ Commands: `serve` (default) runs the exporter, `login [-listen 127.0.0.1:8085]` 
 - `/metrics`: Prometheus metrics from the last poll. Empty until the first poll, which starts at launch, has finished.
 - `/healthz`: liveness, always `ok`.
 
+Neither endpoint has authentication, and `/metrics` exposes your health data. Don't make the port
+reachable from untrusted networks: see [Securing /metrics](deployment.md#securing-metrics).
+
 ## Metrics
 
 | Metric | Labels | Description |

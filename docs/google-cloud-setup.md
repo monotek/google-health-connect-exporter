@@ -62,7 +62,9 @@ In *Google Auth Platform → Clients → Create client*:
 **Option A, recommended: Desktop app**
 
 1. Application type: **Desktop app**, name e.g. `exporter-cli`.
-2. Create, then copy the **Client ID** and **Client secret** (or download the JSON).
+2. Create, then copy the **Client ID** and **Client secret** (or download the JSON). Keep the
+   downloaded `client_secret_*.json` out of the repository: `.gitignore` and `.dockerignore`
+   exclude that name.
 
 Desktop clients accept a redirect to any loopback port, which the `login` command uses
 (`http://127.0.0.1:8085/callback` by default).

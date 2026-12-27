@@ -8,7 +8,7 @@ Each GitHub release publishes an image to `ghcr.io/monotek/google-health-connect
 `linux/amd64` and `linux/arm64`, tagged `X.Y.Z`, `X.Y`, `X` and `latest`. Build locally with `make image`.
 
 ```sh
-docker run -d --name google-health-exporter -p 8080:8080 \
+docker run -d --name google-health-exporter -p 127.0.0.1:8080:8080 \
   -e GOOGLE_CLIENT_ID -e GOOGLE_CLIENT_SECRET -e GOOGLE_REFRESH_TOKEN \
   -e TZ=Europe/Berlin \
   ghcr.io/monotek/google-health-connect-exporter:latest
@@ -82,3 +82,36 @@ spec:
 Keep `replicas: 1`: every replica polls the API on its own. With the Prometheus Operator, add a
 `ServiceMonitor` that selects `app: google-health-exporter` on port `metrics`
 (see [configuration.md](configuration.md#prometheus)).
+
+## Securing /metrics
+
+`/metrics` has no authentication and serves your heart rate, HRV and step counts to anyone who can
+reach the port. Limit who can connect:
+
+- **Docker or a plain binary:** publish the port on loopback only (`-p 127.0.0.1:8080:8080`, as
+  above) or set `LISTEN_ADDRESS=127.0.0.1:8080`. When Prometheus runs in a container on the same
+  Docker network, it can scrape `google-health-exporter:8080` without a published port.
+- **Kubernetes:** keep the Service `ClusterIP` (no `NodePort`, `LoadBalancer` or Ingress) and allow
+  only Prometheus with a NetworkPolicy. Adjust the namespace and pod labels to your Prometheus:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: google-health-exporter
+spec:
+  podSelector:
+    matchLabels: {app: google-health-exporter}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: monitoring}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: prometheus}
+      ports:
+        - {port: metrics}
+```
+
+A NetworkPolicy only takes effect when the cluster's network plugin enforces it (e.g. Calico or
+Cilium). Kubelet liveness probes still reach `/healthz` with most plugins.

@@ -4,5 +4,7 @@ bin/
 token.json
 data/
 .env
+# OAuth client secret JSON downloaded from the Google Cloud console.
+client_secret*.json
 # Local AI agent state.
 .claude/

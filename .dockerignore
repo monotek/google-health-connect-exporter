@@ -7,3 +7,5 @@ docs
 *.md
 token.json
 data
+.env
+client_secret*.json
