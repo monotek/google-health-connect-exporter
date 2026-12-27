@@ -1,0 +1,28 @@
+---
+name: Release Drafter
+
+permissions: {}
+
+on:
+  push:
+    branches:
+      - main
+  # pull_request_target so the autolabeler can label fork PRs too. Safe here:
+  # the job checks out no PR code and runs only the pinned action.
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
+    types: [opened, reopened, synchronize, edited]
+  # Started by the Dependabot auto-merge job: its GITHUB_TOKEN merge
+  # doesn't trigger the push event.
+  workflow_dispatch:
+
+jobs:
+  update_release_draft:
+    name: Update release draft
+    permissions:
+      contents: write
+      pull-requests: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: release-drafter/release-drafter@219950ee989b0cc9e6515de35a006bb6686309b7 # v8.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
