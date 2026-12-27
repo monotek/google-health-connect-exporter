@@ -48,7 +48,9 @@ Tests run against in-process fake servers and never call Google:
 ## API notes
 
 - `GET /v4/users/me/dataTypes/{type}/dataPoints` (list) returns data points newest first, so
-  `pageSize=1` gives the latest reading in one call. Heart rate, resting heart rate and HRV use it.
+  `pageSize=1` gives the latest reading, usually in one call. Heart rate, resting heart rate and HRV
+  use it. A page may come back empty with a `nextPageToken` before the results end (AIP-158), so the
+  client follows up to 10 empty pages before it reports an error.
 - Steps use `GET .../dataPoints:reconcile`, which merges overlapping sources (phone and wearable)
   instead of returning both, so summing them doesn't count steps twice.
 - Filter field names are snake_case (`heart_rate.sample_time.physical_time`) while the path uses

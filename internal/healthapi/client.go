@@ -127,16 +127,31 @@ func physicalSince(field string, since time.Time) string {
 	return fmt.Sprintf("%s >= %q", field, since.UTC().Format(time.RFC3339))
 }
 
-// newest returns the first data point of a one-element page: the API orders
+// maxEmptyPages bounds how many empty pages newest follows before it gives
+// up, so an API that keeps handing out page tokens can't stall a poll.
+const maxEmptyPages = 10
+
+// newest returns the first data point of one-element pages: the API orders
 // data points by start time, newest first ("Data points in the response will
 // be ordered by the interval start time in descending order", see
 // https://developers.google.com/health/reference/rest/v4/users.dataTypes.dataPoints/list).
+// A page may be empty before the end of the results (AIP-158), so it follows
+// nextPageToken until a page holds a point or the results end.
 func (c *Client) newest(ctx context.Context, dataType, filter string) (dataPoint, bool, error) {
-	page, err := c.fetchPage(ctx, dataType, "dataPoints", filter, 1, "")
-	if err != nil || len(page.DataPoints) == 0 {
-		return dataPoint{}, false, err
+	token := ""
+	for range maxEmptyPages {
+		page, err := c.fetchPage(ctx, dataType, "dataPoints", filter, 1, token)
+		switch {
+		case err != nil:
+			return dataPoint{}, false, err
+		case len(page.DataPoints) > 0:
+			return page.DataPoints[0], true, nil
+		case page.NextPageToken == "":
+			return dataPoint{}, false, nil
+		}
+		token = page.NextPageToken
 	}
-	return page.DataPoints[0], true, nil
+	return dataPoint{}, false, fmt.Errorf("%s/dataPoints: no data point after %d empty pages", dataType, maxEmptyPages)
 }
 
 // fetchPage calls method ("dataPoints" for list, "dataPoints:reconcile") for one page.

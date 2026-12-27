@@ -181,3 +181,37 @@ func TestLatestHRVIgnoresPointWithoutRMSSD(t *testing.T) {
 		t.Errorf("SDNN-only point: want ok=false, got ok=%v sample=%+v err=%v", ok, s, err)
 	}
 }
+
+// AIP-158 lets a page come back empty with a nextPageToken before the end of
+// the results; the newest point is then on a later page.
+func TestLatestHeartRateFollowsEmptyPages(t *testing.T) {
+	_, c := newFakeAPI(t, map[string]string{
+		"/v4/users/me/dataTypes/heart-rate/dataPoints?":   `{"nextPageToken":"p2"}`,
+		"/v4/users/me/dataTypes/heart-rate/dataPoints?p2": `{"dataPoints":[],"nextPageToken":"p3"}`,
+		"/v4/users/me/dataTypes/heart-rate/dataPoints?p3": `{"dataPoints":[{
+			"heartRate":{"sampleTime":{"physicalTime":"2026-12-26T08:00:00Z"},"beatsPerMinute":"64"}}]}`,
+	})
+
+	s, ok, err := c.LatestHeartRate(context.Background(), since)
+	if err != nil || !ok {
+		t.Fatalf("LatestHeartRate: ok=%v err=%v", ok, err)
+	}
+	if s.Value != 64 {
+		t.Errorf("Value = %v, want 64", s.Value)
+	}
+}
+
+// An API that keeps handing out tokens for empty pages must not stall a poll.
+func TestLatestHeartRateGivesUpOnEndlessEmptyPages(t *testing.T) {
+	_, c := newFakeAPI(t, map[string]string{
+		"/v4/users/me/dataTypes/heart-rate/dataPoints?":  `{"nextPageToken":"p"}`,
+		"/v4/users/me/dataTypes/heart-rate/dataPoints?p": `{"nextPageToken":"p"}`,
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second) // fail fast, don't hang
+	defer cancel()
+	_, _, err := c.LatestHeartRate(ctx, since)
+	if err == nil || !strings.Contains(err.Error(), "empty pages") {
+		t.Errorf("want an error about endless empty pages, got %v", err)
+	}
+}
