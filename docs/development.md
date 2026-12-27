@@ -67,7 +67,8 @@ Tests run against in-process fake servers and never call Google:
   CI uses the `toolchain` line in `go.mod`, so keep it at the Go version of the `golang` builder
   image: when a Dependabot PR moves the image to a new patch release, bump the line in that PR.
   The `dependabot-auto-merge` job squash-merges each Dependabot PR, major updates included, once
-  `ci` passed. It needs no setup; merges it makes don't trigger new workflow runs.
+  `ci` passed. It needs no setup. Its merge, made with `GITHUB_TOKEN`, triggers no push workflows,
+  so the job then starts CI and Release Drafter on `main` through `workflow_dispatch`.
 - `.github/workflows/release-drafter.yaml` keeps a draft release up to date with every merged PR.
   It labels PRs from their conventional-commit title (`feat` → minor, `fix`/`chore`/`docs` → patch,
   `!` → major), which also picks the next version.

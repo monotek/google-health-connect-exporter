@@ -11,6 +11,9 @@ on:
   # the job checks out no PR code and runs only the pinned action.
   pull_request_target: # zizmor: ignore[dangerous-triggers]
     types: [opened, reopened, synchronize, edited]
+  # Started by the Dependabot auto-merge job: its GITHUB_TOKEN merge
+  # doesn't trigger the push event.
+  workflow_dispatch:
 
 jobs:
   update_release_draft:
