@@ -25,7 +25,7 @@ Run `make help` for the list:
 | `cmd/` | `main.go` (commands, HTTP server, wiring) and `config.go` (environment variables) |
 | `internal/healthapi/` | Client for the Google Health API v4 (`dataPoints` list and reconcile) |
 | `internal/collector/` | Background poller and Prometheus collector serving the last poll |
-| `internal/auth/` | OAuth loopback login with PKCE, token file |
+| `internal/auth/` | OAuth loopback login with PKCE, token file, authorized API client, token-endpoint client without redirects |
 | `e2e/` | End-to-end tests (build tag `e2e`) |
 | `dashboards/` | Example Grafana dashboard |
 
@@ -36,7 +36,8 @@ Tests run against in-process fake servers and never call Google:
 - `internal/healthapi`: request paths, AIP-160 filters, paging, int64 values sent as JSON strings, API errors.
 - `internal/collector`: metric names and values, lookback and local-midnight windows, per-type failures,
   scrapes served from the last poll without API calls.
-- `internal/auth`: callback state check, code exchange with PKCE, denied consent, token file permissions.
+- `internal/auth`: callback state check, code exchange with PKCE, denied consent, token file permissions,
+  refresh deadlines, and no credentials sent across redirects (API client, code exchange, refresh).
 - `cmd`: environment parsing and defaults.
 - `e2e` (`make e2e`): runs the built binary against one fake server for OAuth and the Health API. It plays
   the browser for `login`, checks the token file, then starts `serve`. The fake hands out an access

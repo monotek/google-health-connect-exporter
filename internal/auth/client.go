@@ -22,10 +22,8 @@ import (
 // every hop, and the Google Health API doesn't redirect.
 func NewClient(ts oauth2.TokenSource) *http.Client {
 	return &http.Client{
-		Transport: &transport{ts: ts, base: http.DefaultTransport},
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
+		Transport:     &transport{ts: ts, base: http.DefaultTransport},
+		CheckRedirect: noRedirect,
 	}
 }
 

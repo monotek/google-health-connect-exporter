@@ -140,6 +140,19 @@ func TestLoginReportsConsentDenied(t *testing.T) {
 	}
 }
 
+func TestLoginDoesNotFollowTokenEndpointRedirect(t *testing.T) {
+	tokenURL, hits := redirectingTokenEndpoint(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if _, err := auth.Login(ctx, oauthConfig(tokenURL), "127.0.0.1:0", browser(t, "good-code", "")); err == nil {
+		t.Error("want error when the token endpoint redirects")
+	}
+	if n := hits.Load(); n != 0 {
+		t.Errorf("code exchange followed the redirect: %d request(s) reached the other host", n)
+	}
+}
+
 func TestSavedTokenLoadsBackAndIsPrivate(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sub", "token.json")
 	in := &oauth2.Token{AccessToken: "at", RefreshToken: "rt", TokenType: "Bearer"}

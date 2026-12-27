@@ -86,7 +86,7 @@ func setup() (Config, *oauth2.Config, error) {
 		ClientID:     cfg.ClientID,
 		ClientSecret: cfg.ClientSecret,
 		// AuthStyleInParams: no auto-detect retry, so one refresh is one
-		// request, bounded by the refresh client's timeout.
+		// request, bounded by auth.TokenSource's timeout.
 		Endpoint: oauth2.Endpoint{AuthURL: cfg.OAuthAuthURL, TokenURL: cfg.OAuthTokenURL, AuthStyle: oauth2.AuthStyleInParams},
 		Scopes:   scopes,
 	}, nil
@@ -120,10 +120,7 @@ func serve(ctx context.Context, cfg Config, oc *oauth2.Config) error {
 			return fmt.Errorf("no refresh token: set GOOGLE_REFRESH_TOKEN or run the login command first (%w)", err)
 		}
 	}
-	// oauth2 refreshes tokens with the client in this context. The timeout
-	// bounds a refresh that a poll gave up on (see auth.NewClient).
-	refreshCtx := context.WithValue(ctx, oauth2.HTTPClient, &http.Client{Timeout: 20 * time.Second})
-	api := healthapi.New(cfg.APIBaseURL, auth.NewClient(oc.TokenSource(refreshCtx, tok)))
+	api := healthapi.New(cfg.APIBaseURL, auth.NewClient(auth.TokenSource(ctx, oc, tok)))
 
 	coll := collector.New(api, cfg.Lookback, time.Now)
 	go coll.Run(ctx, cfg.PollInterval)

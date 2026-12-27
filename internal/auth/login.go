@@ -96,7 +96,7 @@ func exchange(ctx context.Context, c *oauth2.Config, q url.Values, state, verifi
 	case q.Get("code") == "":
 		return result{err: errors.New("OAuth callback has no code")}
 	}
-	tok, err := c.Exchange(ctx, q.Get("code"), oauth2.VerifierOption(verifier))
+	tok, err := c.Exchange(withTokenEndpointClient(ctx), q.Get("code"), oauth2.VerifierOption(verifier))
 	if err != nil {
 		return result{err: fmt.Errorf("exchange authorization code: %w", err)}
 	}
