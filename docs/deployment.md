@@ -53,6 +53,9 @@ resources:
   limits: {memory: 32Mi}
 serviceMonitor:
   enabled: true
+  # Must match your Prometheus' serviceMonitorSelector, e.g. the kube-prometheus-stack release name
+  additionalLabels:
+    release: kube-prometheus-stack
 ```
 
 ```sh
@@ -63,7 +66,10 @@ helm install google-health-exporter \
 The `config` values map to the environment variables in [configuration.md](configuration.md), and
 `credentials.existingSecretKeys` changes the key names the chart reads from the secret. Instead of
 `existingSecret` you can set `credentials.clientId`, `clientSecret` and `refreshToken`, and the chart
-creates the secret. Enable `serviceMonitor` only with the Prometheus Operator installed. The chart's
+creates the secret. Enable `serviceMonitor` only with the Prometheus Operator installed, and set
+`serviceMonitor.additionalLabels` to what its `serviceMonitorSelector` selects: kube-prometheus-stack
+selects `release: <its release name>` by default and silently ignores a ServiceMonitor without it, so
+the install succeeds but no metrics are scraped. The chart's
 [values.yaml](https://github.com/prometheus-community/helm-charts/blob/main/charts/prometheus-google-health-exporter/values.yaml)
 lists all options.
 
