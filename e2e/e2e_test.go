@@ -118,8 +118,12 @@ func TestLoginThenServeMetrics(t *testing.T) {
 	env := baseEnv(google.URL, tokenFile)
 
 	login(t, env, google.URL)
-	if fi, err := os.Stat(tokenFile); err != nil || fi.Mode().Perm() != 0o600 {
-		t.Fatalf("token file: %v, mode %v", err, fi.Mode())
+	fi, err := os.Stat(tokenFile)
+	if err != nil {
+		t.Fatalf("token file: %v", err)
+	}
+	if fi.Mode().Perm() != 0o600 {
+		t.Fatalf("token file mode = %o, want 600", fi.Mode().Perm())
 	}
 
 	metrics := serveAndScrape(t, env)
